@@ -36,6 +36,11 @@ else { 'broken' }
 $library = $settings.Library
 if (-not $library -and $container -in 'running', 'stopped') { $library = Get-MountedLibrary }
 $link = Get-AutostartLink
+$chat = @(Get-ChatFolder)
+$connected = @($chat | Where-Object {
+        $file = Join-Path $_ 'claude_desktop_config.json'
+        (Test-Path $file) -and (Select-String -Quiet -SimpleMatch -Path $file -Pattern '"research-link"')
+    })
 [ordered]@{
     next               = $next
     wsl                = $wsl
@@ -49,5 +54,6 @@ $link = Get-AutostartLink
     project_version    = $here
     library_folder     = $library
     starts_with_windows = [bool]($link -and (Test-Path $link))
+    chat_tab           = if ($chat.Count -eq 0) { 'no Claude app' } elseif ($connected.Count) { 'connected' } else { 'not connected' }
     log                = if ($next -eq 'broken') { @((Read-Native podman @('logs', '--tail', '15', $Name)) -split "`n") } else { $null }
 } | ConvertTo-Json

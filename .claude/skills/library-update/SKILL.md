@@ -6,6 +6,8 @@ allowed-tools: Bash(powershell -NoProfile -ExecutionPolicy Bypass -File scripts/
 
 # Update the research library
 
+For Windows. On Linux: make a backup with `backup_library`, then `git pull --ff-only` and `scripts/linux/setup.sh`, and continue at step 4.
+
 The user may not be technical. Plain words, short, in their language, no raw output.
 
 1. Run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/check.ps1`. If `next` is `start`, run `scripts/windows/start.ps1` the same way. If the library still does not answer, follow `.claude/skills/library-fix/SKILL.md` first.

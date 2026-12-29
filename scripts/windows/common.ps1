@@ -64,6 +64,16 @@ function Get-Answer {
     try { Invoke-RestMethod -Uri $Health -TimeoutSec 3 } catch { $null }
 }
 
+function Get-ChatFolder {
+    # Where the Claude app keeps its config. The version from the Store has a folder of its own.
+    $all = @(Join-Path $env:APPDATA 'Claude')
+    $packages = Join-Path $env:LOCALAPPDATA 'Packages'
+    if (Test-Path $packages) {
+        $all += @(Get-ChildItem -Directory $packages -Filter 'Claude_*' | ForEach-Object { Join-Path $_.FullName 'LocalCache/Roaming/Claude' })
+    }
+    $all | Where-Object { Test-Path $_ }
+}
+
 function Get-AutostartLink {
     $folder = [Environment]::GetFolderPath('Startup')
     if ($folder) { Join-Path $folder 'Research Library.lnk' }

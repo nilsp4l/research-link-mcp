@@ -15,7 +15,7 @@ The user may never have used a terminal. You run everything, they only answer qu
 
 ## Steps
 
-Works only on Windows. On another system, point to "Development" in `README.md` and stop.
+On Linux, follow "Set up on Linux" in `README.md` instead, then continue at "When it is ready". The rest here is for Windows. Other systems are not supported.
 
 Run the check, do what `next` says, and check again until it says `ready`:
 
@@ -40,4 +40,5 @@ The same step fails twice: stop, and go to `.claude/skills/library-fix/SKILL.md`
 1. Call `library_status` of research-link. If there is no such tool, Claude has to be opened again to see the library: ask them to close Claude Code, open it in this folder, allow "research-link" if asked, and type `/library`. End here.
 2. Add a first paper together. Ask for one they are working with, as a link, a DOI or a PDF. A PDF goes into the `inbox` folder, name the full path.
 3. Show that it works: say what the paper is, how many references were found, and answer one question about it with the exact passage.
-4. Tell them the three things to remember: they can just ask in normal words, `/library` shows what is possible, and the library starts with Windows by itself.
+4. Windows only: if `chat_tab` in the check is `not connected`, offer to connect the Chat tab of the Claude app too, so that they can ask there as well. If they want it, run `scripts/windows/connect-chat.ps1`. Then they have to quit the Claude app completely, also its icon next to the clock, and open it again. If this conversation runs in the same app, say so first: it closes too, and nothing is lost.
+5. Tell them the three things to remember: they can just ask in normal words, `/library` shows what is possible (in the Code tab), and the library starts with Windows by itself.

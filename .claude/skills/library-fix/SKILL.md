@@ -6,6 +6,8 @@ allowed-tools: Bash(powershell -NoProfile -ExecutionPolicy Bypass -File scripts/
 
 # Repair the research library
 
+For Windows. On Linux use `podman ps -a`, `podman logs --tail 50 research-link-mcp` and `scripts/linux/setup.sh` instead of the scripts below, the rules are the same.
+
 The user may not be technical. Say in plain words, in their language, what is wrong and what you do about it. Do not paste raw errors.
 
 ## Never
@@ -24,6 +26,7 @@ The user may not be technical. Say in plain words, in their language, what is wr
      1. `podman restart research-link-mcp`
      2. `podman machine stop`, then `scripts/windows/start.ps1`. Ask first if they use Podman for something else.
      3. `scripts/windows/setup.ps1`, which builds the program again and keeps the library
+   - The Chat tab of the Claude app does not see the library, and `next` is `ready`: run `scripts/windows/connect-chat.ps1`, then they quit the app completely, also its icon next to the clock, and open it again.
 3. Another program uses port 8765 ("address already in use"): find out which one with `Get-NetTCPConnection -LocalPort 8765` and ask the user if it can be closed.
 4. Something in the library is wrong or missing, and an older state is wanted: backups are in the `backups` folder of the library. "Where things are" in `README.md` says how to restore one. It replaces the library as it is now, so make a backup of that first, and ask.
 5. Check that it works: call `library_status` and tell the user what is in the library.

@@ -6,61 +6,94 @@ A personal library of research papers for Claude. It keeps the full text of pape
 - References are settled in the library itself. Clear ones automatically, the rest is decided by you or Claude, is written down with a reason, and can be undone.
 - Everything stays on your computer. No account and no API key is needed.
 
+Contents: [Linux](#set-up-on-linux) · [Windows](#set-up-on-windows) · [Commands](#commands) · [What you can ask](#what-you-can-ask) · [Where things are](#where-things-are) · [What leaves the computer](#what-leaves-the-computer) · [Development](#development)
+
+## Set up on Linux
+
+You need [Podman](https://podman.io) (rootless), git and [Claude Code](https://code.claude.com/docs/en/quickstart).
+
+```
+git clone https://github.com/nilsp4l/research-link-mcp.git
+cd research-link-mcp
+scripts/linux/setup.sh
+claude
+```
+
+Allow `research-link` when Claude asks, then type `/library`.
+
+- **Another folder** for PDFs and backups than `~/Research Library`: `scripts/linux/setup.sh "/path/to/folder"`. It is remembered.
+- **Update:** `git pull && scripts/linux/setup.sh`. The library is kept.
+- **Start with the computer:** with systemd `systemctl --user enable podman-restart.service && loginctl enable-linger`. Otherwise let your session run `podman start research-link-mcp`.
+- **Use it in every folder**, not only in this one: `claude mcp add --transport http --scope user research-link http://localhost:8765/mcp`
+
 ## Set up on Windows
 
-You need [Claude Code](https://code.claude.com/docs/en/desktop-quickstart), as the desktop app or in the terminal, with a paid Claude plan.
+You need the [Claude app](https://claude.com/download) with a paid plan. No terminal is needed.
 
 1. Download this project: **Code > Download ZIP** at the top of its GitHub page. Unpack it into a folder that stays, such as `Documents\research-link-mcp`.
-2. Open that folder in Claude Code. Confirm that you trust it, and allow `research-link` if it asks.
-3. Type `/library-setup`. Claude installs what is missing and explains every step.
+2. Open the Claude app and go to the **Code** tab. In the folder menu under the text field choose **Open a folder**, and select the unpacked folder. Confirm that you trust it, and allow `research-link` if it asks.
+3. Type `/library-setup`. Claude installs what is missing, explains every step, and adds a first paper with you.
 
-| Command | Does |
-|---|---|
-| `/library` | shows what is in the library and what you can ask |
-| `/library-setup` | sets it up, and continues after a restart |
-| `/library-references` | goes through unclear references with you |
-| `/library-update` | gets the newest version, after a backup |
-| `/library-fix` | finds out why something does not work |
+### Code tab or Chat tab?
+
+| | Code tab | Chat tab |
+|---|---|---|
+| Add, search and read papers, go from one paper to the next, notes, citations | yes | yes, once it is connected |
+| The commands below | yes, with the project folder open | no |
+
+`/library-setup` offers to connect the Chat tab. After that, quit the app completely, also its icon next to the clock, and open it again.
 
 <details>
-<summary>Without the commands</summary>
+<summary>Windows without the commands</summary>
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1
 powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1
+powershell -ExecutionPolicy Bypass -File scripts\windows\connect-chat.ps1
 ```
 
-Restart in between if `install.ps1` says so. `setup.ps1` takes `-Library "<folder>"`, `-Lookups off` and `-Autostart off`, and remembers them. Run it again to update.
-
-To use the library in every folder, not only in this one: `claude mcp add --transport http --scope user research-link http://localhost:8765/mcp`
-
-For Claude Desktop without Claude Code, add this to `%APPDATA%\Claude\claude_desktop_config.json` and restart it:
-
-```json
-{"mcpServers": {"research-link": {"command": "podman", "args": ["exec", "-i", "research-link-mcp", "research-link", "stdio"]}}}
-```
+- `install.ps1` installs WSL and Podman. Restart if it says so.
+- `setup.ps1` builds and starts the library. It takes `-Library "<folder>"`, `-Lookups off` and `-Autostart off`, and remembers them. Run it again to update.
+- `connect-chat.ps1` connects the Chat tab. It adds one entry to `claude_desktop_config.json` and keeps a copy of the old file.
 
 </details>
 
-## Use it
+## Commands
 
-Just ask Claude, for example:
+Type them in Claude Code, with this folder open. In the Claude app that is the Code tab.
+
+| Command | Does | Linux | Windows |
+|---|---|---|---|
+| `/library` | shows what is in the library, what waits to be done, and what you can ask | yes | yes |
+| `/library-references` | goes through unclear references: settles the obvious ones, asks you about the rest. `/library-references <paper title>` for one paper | yes | yes |
+| `/library-setup` | installs and starts everything, continues after a restart, connects the Chat tab | uses `setup.sh` | yes |
+| `/library-update` | makes a backup and installs the newest version | uses `git pull` | yes |
+| `/library-fix` | finds out why something does not work and repairs it. Never deletes the library | yes | yes |
+
+You never have to know them: asking "is something wrong with my library?" works too.
+
+## What you can ask
+
+Everything else is plain questions, for example:
 
 - "Add arXiv 1907.00847 to my library, and the papers it cites."
 - "Which of my papers use Cauchy's interlace theorem? Show me the exact statement."
-- "Go through the unclear references with me."
+- "Read the proof in section 2, then look up the paper it takes the lemma from and check that it says that."
+- "How are these two papers connected? Who cites this one?"
 - "What do my papers cite often that I don't have yet?"
 - "Add the PDF in my inbox."
 - "Give me the reference list for these papers in APA." Chicago, MLA, Harvard, IEEE and others work too, and BibTeX.
 
 ## Where things are
 
-| What | Where |
+The library folder is `Research Library`, in your documents on Windows and in your home folder on Linux, unless you chose another one.
+
+| What | Where in it |
 |---|---|
-| PDFs you want to add | `Documents\Research Library\inbox` |
-| Downloaded sources and PDFs | `Documents\Research Library\papers` |
-| Backups ("back up my library") | `Documents\Research Library\backups` |
-| The database | Podman volume `research-link-data` |
+| PDFs you want to add | `inbox` |
+| Downloaded sources and PDFs | `papers` |
+| Backups ("back up my library") | `backups` |
+| The database | not in the folder, but in the Podman volume `research-link-data` |
 
 **Never delete the volume `research-link-data`** without a backup, it holds the library. To restore a backup:
 
@@ -72,7 +105,7 @@ podman start research-link-mcp
 
 ## What leaves the computer
 
-Only lookups: arXiv sees which papers are downloaded and searched, and the IDs of cited papers. Crossref, zbMATH and OpenCitations see the DOIs, titles and references that are looked up. Notes and whole PDFs are never sent. For a PDF without an ID, Crossref also gets the first lines of page one to recognise it. Everything except arXiv is switched off with `setup.ps1 -Lookups off`.
+Only lookups: arXiv sees which papers are downloaded and searched, and the IDs of cited papers. Crossref, zbMATH and OpenCitations see the DOIs, titles and references that are looked up. Notes and whole PDFs are never sent. For a PDF without an ID, Crossref also gets the first lines of page one to recognise it. Everything except arXiv is switched off with `setup.ps1 -Lookups off` on Windows and `LOOKUPS=off scripts/linux/setup.sh` on Linux.
 
 What Claude reads from the library is sent to Claude, as in any conversation.
 
@@ -92,7 +125,7 @@ scripts/linux/test-container.sh      # needs Podman
 | `citing.py` | reference lists in APA and other styles, on top of citeproc-py |
 | `sources.py` | arXiv, Crossref, zbMATH, OpenCitations |
 | `server.py` | the MCP tools |
-| `scripts/windows`, `.claude/skills` | setup on Windows, and the commands that explain it |
+| `scripts`, `.claude/skills` | setup, and the commands that explain it |
 
 ## License
 

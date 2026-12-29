@@ -94,7 +94,17 @@ class Web:
         if url.hostname == "api.crossref.org":
             dois = [f.removeprefix("doi:") for f in q.get("filter", "").split(",")]
             items = [
-                {"DOI": d, "title": [CROSSREF[d][0]], "author": [{"family": CROSSREF[d][1], "given": "G."}], "issued": {"date-parts": [[CROSSREF[d][2]]]}}
+                {
+                    "DOI": d,
+                    "title": [CROSSREF[d][0]],
+                    "author": [{"family": CROSSREF[d][1], "given": "G."}],
+                    "issued": {"date-parts": [[CROSSREF[d][2]]]},
+                    "type": "journal-article",
+                    "container-title": ["Journal of Tests"],
+                    "volume": "7",
+                    "issue": "2",
+                    "page": "11-19",
+                }
                 for d in dois
                 if d in CROSSREF
             ]

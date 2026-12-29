@@ -1,44 +1,52 @@
-# Sets up the research library on Windows, or updates it. Safe to run again, the library is kept.
+# Sets up the library, or updates it to the program in this folder. Safe to run again, the library is kept.
 #   powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1
+# The options are remembered. -Lookups off uses only arXiv, see "What leaves the computer" in the README.
 param(
-    [string]$Library = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Research Library'),
-    [switch]$NoAutostart
+    [string]$Library,
+    [ValidateSet('on', 'off')][string]$Lookups,
+    [ValidateSet('on', 'off')][string]$Autostart
 )
-$ErrorActionPreference = 'Stop'
-$image = 'localhost/research-link-mcp'
-$name = 'research-link-mcp'
-$project = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-
-function Invoke-Podman {
-    & podman @args
-    if ($LASTEXITCODE -ne 0) { throw "podman $($args[0]) failed, see the message above" }
-}
-
-if (-not (Get-Command podman -ErrorAction SilentlyContinue)) {
-    Write-Host 'Podman is not installed. Run this, restart the computer, then run this script again:'
-    Write-Host '    winget install -e --id RedHat.Podman'
-    exit 1
-}
+. (Join-Path $PSScriptRoot 'common.ps1')
+Update-Path
+if (-not (Test-Command podman)) { throw 'Podman is not installed. Run install.ps1 first.' }
 
 Write-Host '1/4 Starting Podman ...'
 & (Join-Path $PSScriptRoot 'start.ps1') -MachineOnly
+$container = Get-Container
+
+$settings = Read-Settings
+if ($Library) { $settings.Library = $Library }
+if (-not $settings.Library -and $container -ne 'none') { $settings.Library = Get-MountedLibrary }
+if (-not $settings.Library) { $settings.Library = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Research Library' }
+if ($Lookups) { $settings.Lookups = $Lookups -eq 'on' }
+if ($Autostart) { $settings.Autostart = $Autostart -eq 'on' }
+$settings.RestartNeededSince = $null
+New-Item -ItemType Directory -Force -Path $settings.Library | Out-Null
+$settings.Library = (Resolve-Path $settings.Library).Path
+Save-Settings $settings
 
 Write-Host '2/4 Building the program, this takes a few minutes the first time ...'
-Invoke-Podman build -t $image $project
+& podman build -t $Image $Project
+if ($LASTEXITCODE -ne 0) { throw 'The program could not be built, see the messages above. The library is unchanged.' }
 
 Write-Host '3/4 Starting the library ...'
-New-Item -ItemType Directory -Force -Path $Library | Out-Null
-& podman container exists $name
-if ($LASTEXITCODE -eq 0) { Invoke-Podman rm -f $name | Out-Null }
-Invoke-Podman run -d --name $name --restart=always --cap-drop=all --security-opt=no-new-privileges --read-only --tmpfs /tmp `
-    -p 127.0.0.1:8765:8765 -v research-link-data:/data -v "${Library}:/library" $image | Out-Null
+if ($container -ne 'none') {
+    & podman rm -f $Name | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'The old version could not be stopped.' }
+}
+$mode = if ($settings.Lookups) { 'on' } else { 'off' }
+$run = @(
+    'run', '-d', '--name', $Name, '--restart=always', '--cap-drop=all', '--security-opt=no-new-privileges', '--read-only', '--tmpfs', '/tmp',
+    '-e', "RESEARCH_LOOKUPS=$mode", '-p', '127.0.0.1:8765:8765', '-v', 'research-link-data:/data', '-v', "$($settings.Library):/library", $Image
+)
+& podman @run | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'The library could not be started, see the message above. Its data is safe in the volume research-link-data.' }
 & (Join-Path $PSScriptRoot 'start.ps1')
 
 Write-Host '4/4 Starting it with Windows ...'
-$link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Research Library.lnk'
-if ($NoAutostart) {
-    if (Test-Path $link) { Remove-Item $link }
-} else {
+$link = Get-AutostartLink
+if ($link -and -not $settings.Autostart -and (Test-Path $link)) { Remove-Item $link }
+if ($link -and $settings.Autostart) {
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
     $shortcut.TargetPath = 'powershell.exe'
     $shortcut.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'start.ps1')`""
@@ -46,6 +54,4 @@ if ($NoAutostart) {
 }
 
 Write-Host ''
-Write-Host "Done. Put PDFs into: $(Join-Path $Library 'inbox')"
-Write-Host 'Connect Claude Code once with:'
-Write-Host '    claude mcp add --transport http --scope user research-link http://localhost:8765/mcp'
+Write-Host "Done. PDFs go into: $(Join-Path $settings.Library 'inbox')"

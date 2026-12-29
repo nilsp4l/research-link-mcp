@@ -1,0 +1,6 @@
+{
+  "permissions": {
+    "allow": ["mcp__research-link"],
+    "ask": ["mcp__research-link__remove_paper", "mcp__research-link__delete_note"]
+  }
+}

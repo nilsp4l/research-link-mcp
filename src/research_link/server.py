@@ -29,6 +29,7 @@ A personal library of research papers with their full text, notes and citation g
 - Papers with has_text can be read and searched in full. The others are known only from references.
 - Quote theorems and formulas only from get_section, never from memory or from a search snippet, and name the paper, \
 section and source version. Theorem numbers differ between versions of a paper. Text with read_from "pdf" can have broken formulas, say so.
+- Write references and citations only with format_citations or export_bibtex, never from memory.
 - `macros` in get_section explains the authors' own LaTeX commands.
 - References are settled in this library, no outside service decides. Unclear ones wait in list_unresolved_references. \
 Settle one yourself (decided_by "claude") only if the entry, the sentence that cites it and a candidate leave no doubt. \
@@ -229,7 +230,23 @@ def build(library: Library) -> MCPServer:
         """Add or remove tags of a paper."""
         return library.set_tags(paper_id, add or [], remove or [])
 
-    @tool(READ)
+    @tool(READ_WEB)
+    def format_citations(
+        paper_ids: Annotated[list[int] | None, Field(max_length=200)] = None,
+        tag: str | None = None,
+        style: Annotated[str, Field(description="apa (7th edition), chicago, mla, harvard, ieee, vancouver, or another CSL style name")] = "apa",
+    ) -> dict:
+        """Reference list and in-text citations in a citation style, in the right order, for some papers, a tag, or all papers with text.
+        Looks up volume, pages and the published version. Italics are written as *text*. `check` names what is missing, always tell the user.
+        APA also wants titles in sentence case: they come as published, so lower the capitals yourself but keep names and the first word after a colon."""
+        return library.cite(paper_ids or [], tag, style)
+
+    @tool(WRITE_WEB)
+    def reread_paper(paper_id: PaperId) -> dict:
+        """Read a paper's kept file again, for papers that were added before an update and lack references. Decisions, notes and tags are kept."""
+        return library.reread(paper_id)
+
+    @tool(READ_WEB)
     def export_bibtex(paper_ids: list[int] | None = None, tag: str | None = None) -> str:
         """BibTeX for some papers, for a tag, or for all papers with text."""
         return library.bibtex(paper_ids or [], tag)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import html
 import json
 import re
 import time
@@ -35,6 +36,43 @@ class Meta:
     abstract: str | None = None
     ids: dict[str, str] = field(default_factory=dict)
     version: str | None = None
+    csl: dict[str, str] = field(default_factory=dict)  # volume, pages and so on, for citations
+
+
+_CSL_TYPES = {
+    "journal-article": "article-journal", "proceedings-article": "paper-conference", "book": "book", "monograph": "book",
+    "edited-book": "book", "reference-book": "book", "book-chapter": "chapter", "dissertation": "thesis", "report": "report",
+    "posted-content": "article", "dataset": "dataset",
+}  # fmt: skip
+
+
+def _year(item: dict) -> int | None:
+    """The year of the printed issue, which citations use. 'issued' is the earliest date, often the one online."""
+    for date in ((item.get("journal-issue") or {}).get("published-print"), item.get("published-print"), item.get("issued")):
+        parts = ((date or {}).get("date-parts") or [[None]])[0]
+        if parts and parts[0]:
+            return parts[0]
+    return None
+
+
+def _csl(item: dict) -> dict[str, str]:
+    """What citation styles need beyond title, authors and year, in the names of CSL."""
+    out = {"type": _CSL_TYPES.get(item.get("type", ""), "article-journal" if item.get("container-title") else "document")}
+    if year := _year(item):
+        out["year"] = str(year)
+    if venue := " ".join(item.get("container-title") or []):
+        out["container-title"] = html.unescape(venue)
+    for key in ("volume", "issue", "page", "publisher", "edition-number", "article-number"):
+        if isinstance(item.get(key), str):
+            out[{"edition-number": "edition", "article-number": "number"}.get(key, key)] = item[key]
+    if out["type"] in ("article-journal", "paper-conference"):
+        out.pop("publisher", None) if out["type"] == "article-journal" else None
+    if out["type"] == "article":  # a preprint: its server, not the company behind it
+        server = item.get("group-title") or next((i.get("name") for i in item.get("institution") or [] if i.get("name")), None)
+        out |= {"publisher": server} if server else {}
+    if subtitle := " ".join(item.get("subtitle") or []):
+        out["subtitle"] = text.plain(re.sub(r"<[^>]+>", "", subtitle))
+    return out
 
 
 class Sources:
@@ -145,14 +183,14 @@ class Sources:
         title = " ".join(item.get("title") or [])
         if not title or not item.get("DOI"):
             return None
-        date = ((item.get("issued") or {}).get("date-parts") or [[None]])[0]
         names = [", ".join(p for p in (a.get("family"), a.get("given")) if p) or a.get("name", "") for a in item.get("author") or []]
         return Meta(
             title=text.plain(re.sub(r"<[^>]+>", "", title)),
             authors=[n for n in names if n],
-            year=date[0] if date else None,
+            year=_year(item),
             venue=" ".join(item.get("container-title") or []) or None,
             ids={"doi": item["DOI"].lower()},
+            csl=_csl(item),
         )
 
     def _crossref(self, **params: object) -> list[Meta]:

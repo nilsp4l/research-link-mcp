@@ -8,10 +8,10 @@ import re
 import sqlite3
 import threading
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import latex, pdf, text
+from . import citing, latex, pdf, text
 from .bib import Entry
 from .db import Database
 from .matching import (
@@ -26,6 +26,15 @@ from .matching import (
 from .sources import Meta, SourceError, Sources
 
 CHUNK = 1500
+MAX_LOOKUPS = 10  # papers per call whose published version is searched, about a second each
+_BIBTEX_TYPES = {
+    "article-journal": ("article", "journal"),
+    "paper-conference": ("inproceedings", "booktitle"),
+    "chapter": ("incollection", "booktitle"),
+    "book": ("book", "series"),
+    "thesis": ("phdthesis", "school"),
+    "report": ("techreport", "institution"),
+}
 
 
 class LibraryError(Exception):
@@ -137,6 +146,26 @@ class Library:
         stem = re.sub(r"[^\w.-]+", "-", path.stem)[:80]
         return self._store(meta, doc, "pdf", f"pdf:{digest}", self._keep(f"{stem}-{digest[:8]}.pdf", data), paper_id)
 
+    def reread(self, paper_id: int) -> dict:
+        """Read the kept files again, after the program learned to read them better. Decisions are kept."""
+        with self.db.read() as db:
+            pid = self._require(db, paper_id)["id"]
+            documents = db.execute("SELECT * FROM documents WHERE paper_id = ? ORDER BY id", (pid,)).fetchall()
+        if not documents:
+            raise LibraryError("this paper has no text yet, so there is nothing to read again")
+        before = self._summary(pid)["references"]
+        read = []
+        for d in documents:
+            try:
+                data = (self.dir / d["file"]).read_bytes()
+                doc = pdf.parse(data) if data[:1024].find(b"%PDF-") >= 0 else latex.parse(latex.unpack(data))
+            except (OSError, ValueError) as e:
+                raise LibraryError(f"its file {d['file']} cannot be read again, nothing was changed: {e}") from e
+            read.append((d, doc))
+        for d, doc in read:
+            self._store(None, doc, d["kind"], d["source"], d["file"], pid, replaces=d["id"])
+        return self._summary(pid) | {"references_before": before}
+
     def _pdf_meta(self, doc, title, authors, year, identifier, paper_id) -> Meta | None:
         if paper_id is not None:
             with self.db.read() as db:
@@ -163,10 +192,24 @@ class Library:
         # An ID on the first page may belong to a cited paper. It counts only if its title is there too.
         if found and (given or text.norm(found.title) in text.norm(front)):
             return found
+        if not title and (found := self._recognise(front, doc.warnings)):
+            return found
         if not title:
             hint = f" The file itself says “{doc.title}”." if doc.title else ""
             raise LibraryError(f"cannot tell which paper this is. Pass the title and authors.{hint} First page: {front[:600]}")
         return Meta(title=title, authors=authors or [], year=year, ids=ids if given else {})
+
+    def _recognise(self, front: str, warnings: list[str]) -> Meta | None:
+        """The paper whose title and first author stand on the first page, according to Crossref."""
+        page = text.norm(front)
+        try:
+            for m in self.sources.crossref_suggest(" ".join(front.split())[:300], 5):
+                title = text.norm(m.title)
+                if len(title.split()) >= 4 and title in page[:1500] and m.authors and text.surname(m.authors[0]) in page[:3000].split():
+                    return m
+        except SourceError as e:
+            warnings.append(str(e))
+        return None
 
     def _keep(self, name: str, data: bytes) -> str:
         target = self.dir / "papers" / name
@@ -175,27 +218,38 @@ class Library:
         partial.replace(target)
         return f"papers/{name}"
 
-    def _store(self, meta: Meta | None, doc: latex.Document, kind: str, source: str, file: str, paper_id: int | None = None) -> dict:
+    def _store(
+        self, meta: Meta | None, doc: latex.Document, kind: str, source: str, file: str, paper_id: int | None = None, replaces: int | None = None
+    ) -> dict:
         known = self._look_up(doc.entries, doc.warnings)
         with self.db.write() as db:
             duplicates: list[dict] = []
             if paper_id is None:
                 paper_id, duplicates = self._paper_for(db, meta)
+            old: dict[str, sqlite3.Row] = {}
+            if replaces is not None:
+                # The same entries keep their ID, and what was decided about them, even if they are understood differently now.
+                old = {_squash(r["raw"]): r for r in db.execute("SELECT * FROM refs WHERE document_id = ?", (replaces,))}
+                db.execute("DELETE FROM search WHERE section_id IN (SELECT id FROM sections WHERE document_id = ?)", (replaces,))
+                db.execute("DELETE FROM documents WHERE id = ?", (replaces,))
             try:
                 document_id = db.execute(
-                    "INSERT INTO documents (paper_id, kind, source, file, macros, warnings) VALUES (?, ?, ?, ?, ?, ?)",
-                    (paper_id, kind, source, file, json.dumps(doc.macros), json.dumps(doc.warnings)),
+                    "INSERT INTO documents (id, paper_id, kind, source, file, macros, warnings) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (replaces, paper_id, kind, source, file, json.dumps(doc.macros), json.dumps(doc.warnings)),
                 ).lastrowid
             except sqlite3.IntegrityError as e:
                 raise LibraryError("this version was just added by another session") from e
             section_ids = [self._insert_section(db, paper_id, document_id, n, s) for n, s in enumerate(doc.sections)]
             by_key: dict[str, int] = {}
             for n, e in enumerate(doc.entries):
+                before = old.pop(_squash(e.raw), None)
+                if before and before["decision_id"]:
+                    db.execute("UPDATE decisions SET fingerprint = ? WHERE id = ?", (fingerprint(e), before["decision_id"]))
                 ref_id = db.execute(
-                    "INSERT INTO refs (document_id, pos, key, raw, title, title_sure, authors, year, venue, ids, fingerprint,"
-                    " status, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unresolved', '')",
-                    (document_id, n, e.key, e.raw, e.title, e.title_sure, json.dumps(e.authors), e.year, e.venue,
-                     json.dumps(e.ids), fingerprint(e)),
+                    "INSERT INTO refs (id, document_id, pos, key, raw, title, title_sure, authors, year, venue, ids, fingerprint,"
+                    " status, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unresolved', '')",
+                    (before["id"] if before else None, document_id, n, e.key, e.raw, e.title, e.title_sure, json.dumps(e.authors),
+                     e.year, e.venue, json.dumps(e.ids), fingerprint(e)),
                 ).lastrowid  # fmt: skip
                 by_key.setdefault(e.key, ref_id)
                 self._apply(db, ref_id, e, match(db, e, known))
@@ -284,6 +338,8 @@ class Library:
             )
         for kind, value in meta.ids.items():
             db.execute("INSERT OR IGNORE INTO identifiers VALUES (?, ?, ?)", (kind, value, paper_id))
+        if meta.csl:
+            db.execute("UPDATE papers SET csl = ? WHERE id = ?", (json.dumps(meta.csl), paper_id))
         self._index_paper(db, paper_id)
 
     def _index_paper(self, db: sqlite3.Connection, paper_id: int) -> None:
@@ -636,14 +692,14 @@ class Library:
         with self.db.read() as db:
             pid = self._require(db, paper_id)["id"]
             out = []
-            for citing in self._citing(db, pid):
+            for other in self._citing(db, pid):
                 rows = db.execute(
                     "SELECT s.number, s.title, c.context FROM citations c JOIN refs r ON r.id = c.ref_id JOIN documents d ON d.id = r.document_id"
                     " JOIN sections s ON s.id = c.section_id WHERE r.paper_id = ? AND d.paper_id = ? ORDER BY d.id DESC, s.pos LIMIT 5",
-                    (pid, citing),
+                    (pid, other),
                 )
                 where = [{"section": f"{r[0]} {r[1]}".strip(), "sentence": r[2][:600]} for r in rows]
-                out.append(self._brief(db, citing) | {"cited_in": where})
+                out.append(self._brief(db, other) | {"cited_in": where})
             return out
 
     def cited_by_outside(self, paper_id: int, limit: int) -> dict:
@@ -759,30 +815,115 @@ class Library:
             db.executemany("DELETE FROM tags WHERE paper_id = ? AND tag = ?", [(pid, _tag(t)) for t in remove])
             return {"paper_id": pid, "tags": [r[0] for r in db.execute("SELECT tag FROM tags WHERE paper_id = ? ORDER BY tag", (pid,))]}
 
+    def _chosen(self, db: sqlite3.Connection, paper_ids: list[int], tag: str | None) -> list[int]:
+        """These papers, those with a tag, or all with text."""
+        if paper_ids:
+            return list(dict.fromkeys(self._require(db, p)["id"] for p in paper_ids))
+        if tag:
+            return [r[0] for r in db.execute("SELECT paper_id FROM tags WHERE tag = ? ORDER BY paper_id", (_tag(tag),))]
+        return [r[0] for r in db.execute("SELECT DISTINCT paper_id FROM documents ORDER BY paper_id")]
+
+    def _complete(self, ids: list[int]) -> str | None:
+        """Look up volume, pages and the published version where they are missing. Returns a warning if that failed."""
+        if not self.sources.lookups:
+            return "outside lookups are switched off, so volumes and pages may be missing"
+        with self.db.read() as db:
+            marks = ",".join("?" * len(ids))
+            rows = db.execute(f"SELECT id, csl FROM papers WHERE id IN ({marks})", ids).fetchall()
+            dois = {r["paper_id"]: r["value"] for r in db.execute(f"SELECT * FROM identifiers WHERE kind = 'doi' AND paper_id IN ({marks})", ids)}
+        # A preprint can be published later, so look again after a month.
+        month = (datetime.now() - timedelta(days=30)).isoformat()
+        todo = [r["id"] for r in rows if (c := json.loads(r["csl"])).get("type") is None and c.get("looked_up", "") < month]
+        try:
+            found = self.sources.crossref_many(sorted({dois[p] for p in todo if p in dois}))
+            for p in [p for p in todo if p not in dois][:MAX_LOOKUPS]:
+                if not self._find_doi(p):
+                    self._set_csl(p, {"looked_up": datetime.now().isoformat()})
+        except SourceError as e:
+            return f"some details could not be looked up: {e}"
+        for p in todo:
+            if p in dois:
+                self._set_csl(p, found[dois[p]].csl if dois[p] in found else {"looked_up": datetime.now().isoformat()})
+        left = len([p for p in todo if p not in dois]) - MAX_LOOKUPS
+        return f"{left} papers were not looked up yet, call again for them" if left > 0 else None
+
+    def _set_csl(self, paper_id: int, csl: dict) -> None:
+        with self.db.write() as db:
+            db.execute("UPDATE papers SET csl = ? WHERE id = ?", (json.dumps(csl), paper_id))
+
+    def _csl_item(self, db: sqlite3.Connection, paper_id: int) -> tuple[dict, list[str]]:
+        """A paper for a citation style, and what is missing or uncertain about it."""
+        p, authors = self._require(db, paper_id), self._authors(db, paper_id)
+        ids = {r["kind"]: r["value"] for r in db.execute("SELECT * FROM identifiers WHERE paper_id = ? ORDER BY value DESC", (paper_id,))}
+        csl = {k: v for k, v in json.loads(p["csl"]).items() if k != "looked_up"}
+        year = csl.pop("year", None) or p["year"]
+        title = p["title"]
+        if (subtitle := csl.pop("subtitle", None)) and text.norm(subtitle) not in text.norm(title):
+            title += f": {subtitle}"
+        item = {"id": str(paper_id), "type": "document", "title": title, "author": [citing.name(a) for a in authors]} | csl
+        if year:
+            item["issued"] = {"date-parts": [[int(year)]]}
+        if "doi" in ids:
+            item["DOI"] = ids["doi"]
+        elif "arxiv" in ids and "type" not in csl:
+            item |= {"type": "article", "publisher": "arXiv", "number": f"arXiv:{ids['arxiv']}", "DOI": f"10.48550/arXiv.{ids['arxiv']}"}
+        if p["venue"] and item["type"] == "document":
+            item["container-title"] = p["venue"]
+        check = [f"no {what}" for what, there in (("authors", authors), ("year", year)) if not there]
+        if not p["verified"] and "type" not in csl:
+            check.append("known only from another paper's reference list, compare it with the original")
+        elif item["type"] == "document":
+            check.append("journal or publisher unknown")
+        elif item["type"] == "article-journal" and not ({"volume", "page", "number"} & item.keys()):
+            check.append("no volume or pages, it may have appeared online only so far")
+        return item, check
+
+    def cite(self, paper_ids: list[int], tag: str | None, style: str) -> dict:
+        with self.db.read() as db:
+            ids = self._chosen(db, paper_ids, tag)
+        if not ids:
+            raise LibraryError("there are no papers to cite")
+        if len(ids) > 200:
+            raise LibraryError("these are more than 200 papers, choose some with paper_ids or a tag")
+        warning = self._complete(ids)
+        with self.db.read() as db:
+            items = {str(p): self._csl_item(db, p) for p in ids}
+        try:
+            rendered = citing.render([i for i, _ in items.values()], style)
+        except citing.UnknownStyle as e:
+            raise LibraryError(str(e)) from e
+        references = [
+            {"paper_id": int(r["id"]), "reference": r["reference"], "in_text": r["in_text"]} | ({"check": c} if (c := items[r["id"]][1]) else {})
+            for r in rendered
+        ]
+        return {"style": style, "references": references} | ({"warning": warning} if warning else {})
+
     def bibtex(self, paper_ids: list[int], tag: str | None) -> str:
         with self.db.read() as db:
-            if paper_ids:
-                ids = list(dict.fromkeys(self._require(db, p)["id"] for p in paper_ids))
-            elif tag:
-                ids = [r[0] for r in db.execute("SELECT paper_id FROM tags WHERE tag = ? ORDER BY paper_id", (_tag(tag),))]
-            else:
-                ids = [r[0] for r in db.execute("SELECT DISTINCT paper_id FROM documents ORDER BY paper_id")]
+            ids = self._chosen(db, paper_ids, tag)
+        self._complete(ids) if ids else None
+        with self.db.read() as db:
             out, used = [], set()
             for pid in ids:
-                p, authors = self._require(db, pid), self._authors(db, pid)
-                word = next((w for w in p["norm_title"].split() if len(w) > 3), "paper")
-                key = base = f"{text.surname(authors[0]) if authors else 'anon'}{p['year'] or ''}{word}"
+                item, _ = self._csl_item(db, pid)
+                authors = self._authors(db, pid)
+                year = item["issued"]["date-parts"][0][0] if "issued" in item else ""
+                word = next((w for w in text.norm(item["title"]).split() if len(w) > 3), "paper")
+                key = base = f"{text.surname(authors[0]) if authors else 'anon'}{year}{word}"
                 n = 0
                 while key in used:
                     n += 1
                     key = f"{base}{chr(96 + n)}" if n < 27 else f"{base}{n}"
                 used.add(key)
-                f = {"title": "{" + _bibtex(p["title"]) + "}", "author": " and ".join(map(_bibtex, authors)), "year": p["year"]}
-                f["journal"] = _bibtex(p["venue"] or "")
+                f = {"title": "{" + _bibtex(item["title"]) + "}", "author": " and ".join(map(_bibtex, authors)), "year": year}
+                kind, venue = _BIBTEX_TYPES.get(item["type"], ("misc", "howpublished"))
+                f[venue] = _bibtex(item.get("container-title", ""))
+                f |= {"volume": item.get("volume"), "number": item.get("issue"), "pages": item.get("page", "").replace("-", "--")}
+                f["publisher"] = _bibtex(item.get("publisher", "")) if kind != "misc" else ""
                 for r in db.execute("SELECT * FROM identifiers WHERE paper_id = ? ORDER BY value DESC", (pid,)):
                     f |= {"doi": r["value"]} if r["kind"] == "doi" else {"eprint": r["value"], "archiveprefix": "arXiv"}
                 fields = ",\n".join(f"  {k} = {{{v}}}" for k, v in f.items() if v)
-                out.append(f"@{'article' if p['venue'] else 'misc'}{{{key},\n{fields}\n}}")
+                out.append(f"@{kind}{{{key},\n{fields}\n}}")
         return "\n\n".join(out)
 
     def backup(self) -> dict:
@@ -878,6 +1019,7 @@ class Library:
             if self._owner(db, "doi", meta.ids["doi"]) not in (None, paper_id):
                 return None
             db.execute("INSERT OR IGNORE INTO identifiers VALUES ('doi', ?, ?)", (meta.ids["doi"], paper_id))
+            db.execute("UPDATE papers SET csl = ? WHERE id = ?", (json.dumps(meta.csl), paper_id))
         return meta.ids["doi"]
 
     def _attach_arxiv(self, paper_id: int, meta: Meta) -> None:
@@ -897,6 +1039,10 @@ def _same_work(found: list[Meta], title: str, authors: list[str], year: int | No
         if similarity(title, m.title) == 1.0 and authors_agree(surnames, theirs) and close:
             return m
     return None
+
+
+def _squash(s: str) -> str:
+    return "".join(s.split())
 
 
 def _tag(s: str) -> str:

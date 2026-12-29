@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE papers (              -- a work. Without a document it is a stub, known only from references
@@ -17,6 +17,7 @@ CREATE TABLE papers (              -- a work. Without a document it is a stub, k
     year INTEGER,
     venue TEXT,
     abstract TEXT,
+    csl TEXT NOT NULL DEFAULT '{}',        -- volume, pages and so on, for citations
     verified INTEGER NOT NULL DEFAULT 0,   -- metadata from arXiv, Crossref or the user, not from a reference
     merged_into INTEGER REFERENCES papers(id),
     added_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -108,6 +109,9 @@ class Database:
                 for statement in _statements(SCHEMA):
                     db.execute(statement)
                 db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            elif version == 1:
+                db.execute("ALTER TABLE papers ADD COLUMN csl TEXT NOT NULL DEFAULT '{}'")
+                db.execute("PRAGMA user_version = 2")
             elif version != SCHEMA_VERSION:
                 raise RuntimeError(f"{path} has schema {version}, this program needs {SCHEMA_VERSION}")
             db.execute("COMMIT")

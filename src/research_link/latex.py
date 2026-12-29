@@ -173,7 +173,7 @@ def split_sections(body: str) -> list[Section]:
     return [s for s in out if s.title != "Front matter" or s.body.strip()]
 
 
-def _sentence(body: str, start: int, end: int) -> str:
+def sentence(body: str, start: int, end: int) -> str:
     """The sentence around a citation, in the original LaTeX."""
     left = body[max(0, start - 500) : start]
     right = body[end : end + 400]
@@ -229,7 +229,7 @@ def parse(files: dict[str, str]) -> Document:
 
     sections = split_sections(text_body)
     citations = [
-        Citation(key.strip(), n, _sentence(s.body, m.start(), m.end()))
+        Citation(key.strip(), n, sentence(s.body, m.start(), m.end()))
         for n, s in enumerate(sections)
         for m in _CITE.finditer(s.body)
         for key in m[1].split(",")

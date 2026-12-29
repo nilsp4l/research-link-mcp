@@ -69,7 +69,8 @@ _ARCHIVES = (
 _OLD_ARXIV = re.compile(rf"(?<![\w-])({_ARCHIVES})(?:\.[A-Za-z]{{2}})?/(\d{{7}})(v\d+)?(?!\d)")
 _NEW_ARXIV = r"(\d{4}\.\d{4,5})(v\d+)?(?!\d)"
 _NEW_ARXIV_IN_TEXT = re.compile(r"(?i)(?:arxiv|corr|abs|eprint)[^\d]{0,20}" + _NEW_ARXIV)
-_DOI = re.compile(r"(?i)\b10\.\d{4,9}/[^\s{}\"<>,;|]+")
+# Old Wiley DOIs look like 10.1002/1099-0992(200007/08)30:4<517::AID-EJSP4>3.0.CO;2-N
+_DOI = re.compile(r"(?i)\b10\.\d{4,9}/[^\s{}\"<>,;|]+<[^\s<>]+>[^\s{}\"<>,|]+|\b10\.\d{4,9}/[^\s{}\"<>,;|]+")
 
 
 def find_arxiv(s: str) -> tuple[str, str | None] | None:

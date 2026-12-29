@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Builds the image and tests it with throwaway data. Leaves only the image behind.
+# Test of the container, for development. Uses throwaway data and leaves a real library alone.
+# To run the library use scripts/linux/container.sh.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 name=research-link-test-$$ volume=research-link-test-$$ port=${PORT:-8799}
+image=localhost/research-link-mcp-test
 folder=$(mktemp -d)
 cleanup() {
   podman rm -f "$name" >/dev/null 2>&1 || true
   podman volume rm "$volume" >/dev/null 2>&1 || true
+  podman rmi "$image" >/dev/null 2>&1 || true
   rm -rf -- "$folder"
 }
 trap cleanup EXIT
@@ -32,10 +35,10 @@ async def main():
 sys.exit(0 if asyncio.run(main()) else "FAILED: unexpected answer")
 PY
 }
-echo "== build"; podman build -t localhost/research-link-mcp .
+echo "== build"; podman build -t "$image" .
 echo "== start"
 podman run -d --name "$name" --cap-drop=all --security-opt=no-new-privileges --read-only --tmpfs /tmp \
-  -p "127.0.0.1:$port:8765" -v "$volume:/data" -v "$folder:/library" localhost/research-link-mcp >/dev/null
+  -p "127.0.0.1:$port:8765" -v "$volume:/data" -v "$folder:/library" "$image" >/dev/null
 healthy
 echo "== add a paper"; ask add
 echo "== files are in the folder"; ls -l "$folder/papers"; [ -n "$(ls -A "$folder/papers")" ]

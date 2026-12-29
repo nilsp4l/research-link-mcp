@@ -6,7 +6,7 @@ allowed-tools: Bash(powershell -NoProfile -ExecutionPolicy Bypass -File scripts/
 
 # Update the research library
 
-For Windows. On Linux: make a backup with `backup_library`, then `git pull --ff-only` and `scripts/linux/setup.sh`, and continue at step 4.
+For Windows. On Linux: run `scripts/linux/container.sh update`, which makes a backup too, and continue at step 4.
 
 The user may not be technical. Plain words, short, in their language, no raw output.
 

@@ -6,7 +6,7 @@ allowed-tools: Bash(powershell -NoProfile -ExecutionPolicy Bypass -File scripts/
 
 # Repair the research library
 
-For Windows. On Linux use `podman ps -a`, `podman logs --tail 50 research-link-mcp` and `scripts/linux/setup.sh` instead of the scripts below, the rules are the same.
+For Windows. On Linux use `scripts/linux/container.sh` with `status`, `logs`, `restart` and `setup` instead of the scripts below, the rules are the same.
 
 The user may not be technical. Say in plain words, in their language, what is wrong and what you do about it. Do not paste raw errors.
 

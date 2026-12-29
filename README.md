@@ -15,15 +15,23 @@ You need [Podman](https://podman.io) (rootless), git and [Claude Code](https://c
 ```
 git clone https://github.com/nilsp4l/research-link-mcp.git
 cd research-link-mcp
-scripts/linux/setup.sh
+scripts/linux/container.sh setup
 claude
 ```
 
 Allow `research-link` when Claude asks, then type `/library`.
 
-- **Another folder** for PDFs and backups than `~/Research Library`: `scripts/linux/setup.sh "/path/to/folder"`. It is remembered.
-- **Update:** `git pull && scripts/linux/setup.sh`. The library is kept.
-- **Start with the computer:** with systemd `systemctl --user enable podman-restart.service && loginctl enable-linger`. Otherwise let your session run `podman start research-link-mcp`.
+`scripts/linux/container.sh` is the one script for the container:
+
+| Command | Does |
+|---|---|
+| `setup [folder]` | builds and starts the library. `folder` is for PDFs and backups, `~/Research Library` if you name none. It is remembered |
+| `start`, `stop`, `restart` | starts and stops it |
+| `status`, `logs` | shows whether it runs, and its last messages |
+| `backup` | saves a copy of the database into the `backups` folder |
+| `update` | makes a backup and installs the newest version. The library is kept |
+
+- **Start with the computer:** with systemd `systemctl --user enable podman-restart.service && loginctl enable-linger`. Otherwise let your session run `container.sh start`.
 - **Use it in every folder**, not only in this one: `claude mcp add --transport http --scope user research-link http://localhost:8765/mcp`
 
 ## Set up on Windows
@@ -66,8 +74,8 @@ Shortcuts for Claude Code, on top of the tools below. Type them in Claude Code, 
 |---|---|---|---|
 | `/library` | shows what is in the library, what waits to be done, and what you can ask | yes | yes |
 | `/library-references` | goes through unclear references: settles the obvious ones, asks you about the rest. `/library-references <paper title>` for one paper | yes | yes |
-| `/library-setup` | installs and starts everything, continues after a restart, connects the Chat tab | uses `setup.sh` | yes |
-| `/library-update` | makes a backup and installs the newest version | uses `git pull` | yes |
+| `/library-setup` | installs and starts everything, continues after a restart, connects the Chat tab | uses `container.sh` | yes |
+| `/library-update` | makes a backup and installs the newest version | uses `container.sh` | yes |
 | `/library-fix` | finds out why something does not work and repairs it. Never deletes the library | yes | yes |
 
 You never have to know them: asking "is something wrong with my library?" works too.
@@ -161,7 +169,7 @@ podman start research-link-mcp
 
 ## What leaves the computer
 
-Only lookups: arXiv sees which papers are downloaded and searched, and the IDs of cited papers. Crossref, zbMATH and OpenCitations see the DOIs, titles and references that are looked up. Notes and whole PDFs are never sent. For a PDF without an ID, Crossref also gets the first lines of page one to recognise it. Everything except arXiv is switched off with `setup.ps1 -Lookups off` on Windows and `LOOKUPS=off scripts/linux/setup.sh` on Linux.
+Only lookups: arXiv sees which papers are downloaded and searched, and the IDs of cited papers. Crossref, zbMATH and OpenCitations see the DOIs, titles and references that are looked up. Notes and whole PDFs are never sent. For a PDF without an ID, Crossref also gets the first lines of page one to recognise it. Everything except arXiv is switched off with `setup.ps1 -Lookups off` on Windows and `LOOKUPS=off scripts/linux/container.sh setup` on Linux.
 
 What Claude reads from the library is sent to Claude, as in any conversation.
 
@@ -170,7 +178,7 @@ What Claude reads from the library is sent to Claude, as in any conversation.
 ```
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
-scripts/linux/test-container.sh      # needs Podman
+tests/container.sh      # tests the container with throwaway data, needs Podman
 ```
 
 | File | Does |

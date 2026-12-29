@@ -1,0 +1,2 @@
+# Same line endings everywhere, a checkout on Windows must not break the container build.
+* text=auto eol=lf

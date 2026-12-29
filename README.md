@@ -6,7 +6,7 @@ A personal library of research papers for Claude. It keeps the full text of pape
 - References are settled in the library itself. Clear ones automatically, the rest is decided by you or Claude, is written down with a reason, and can be undone.
 - Everything stays on your computer. No account and no API key is needed.
 
-Contents: [Linux](#set-up-on-linux) · [Windows](#set-up-on-windows) · [Commands](#commands) · [What you can ask](#what-you-can-ask) · [Where things are](#where-things-are) · [What leaves the computer](#what-leaves-the-computer) · [Development](#development)
+Contents: [Linux](#set-up-on-linux) · [Windows](#set-up-on-windows) · [Commands](#commands) · [MCP tools](#mcp-tools) · [What you can ask](#what-you-can-ask) · [Where things are](#where-things-are) · [What leaves the computer](#what-leaves-the-computer) · [Development](#development)
 
 ## Set up on Linux
 
@@ -60,7 +60,7 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\connect-chat.ps1
 
 ## Commands
 
-Type them in Claude Code, with this folder open. In the Claude app that is the Code tab.
+Shortcuts for Claude Code, on top of the tools below. Type them in Claude Code, with this folder open. In the Claude app that is the Code tab.
 
 | Command | Does | Linux | Windows |
 |---|---|---|---|
@@ -71,6 +71,62 @@ Type them in Claude Code, with this folder open. In the Claude app that is the C
 | `/library-fix` | finds out why something does not work and repairs it. Never deletes the library | yes | yes |
 
 You never have to know them: asking "is something wrong with my library?" works too.
+
+## MCP tools
+
+What the server offers to Claude, or to any other MCP client. Claude picks them by itself, you only ask. Parameters with `?` are optional.
+
+**Add**
+
+| Tool | Does |
+|---|---|
+| `add_paper(identifier)` | adds a paper by arXiv ID, DOI or link, with its text and references. A DOI needs a version on arXiv, otherwise only the details are added |
+| `add_pdf(filename, title?, authors?, year?, identifier?, paper_id?)` | adds a PDF from the `inbox` folder |
+| `expand_references(paper_id, limit?)` | downloads the papers that a paper cites, in the background, as far as arXiv has them |
+| `reread_paper(paper_id)` | reads the kept file again, useful after an update. Decisions, notes and tags are kept |
+| `search_arxiv(query, limit?)` | finds papers on arXiv that are not in the library yet |
+
+**Search and read**
+
+| Tool | Does |
+|---|---|
+| `search_library(query, paper_id?, tag?, limit?)` | searches text, titles, abstracts, authors and notes by keyword or "exact phrase" |
+| `list_papers(tag?, only_with_text?, limit?, offset?)` | lists the papers, newest first |
+| `get_paper(paper_id)` | abstract, versions, table of contents, notes and tags of a paper |
+| `get_section(paper_id, section, start?, max_characters?, document_id?)` | the original text of a section, with exact LaTeX if it came from arXiv |
+| `library_status()` | number of papers, open questions, downloads, and PDFs that wait in the inbox |
+
+**Follow citations**
+
+| Tool | Does |
+|---|---|
+| `get_references(paper_id)` | what a paper cites |
+| `get_cited_by(paper_id)` | which papers in the library cite it, with the sentences |
+| `get_cited_by_outside(paper_id, limit?)` | who cites it outside the library, from OpenCitations. Needs a DOI |
+| `find_citation_path(from_paper_id, to_paper_id)` | the shortest chain of citations between two papers |
+| `list_most_cited_missing(limit?)` | papers that the library cites most but has no text of |
+
+**Settle unclear references**
+
+| Tool | Does |
+|---|---|
+| `list_unresolved_references(paper_id?, limit?, offset?, suggest?)` | unclear entries with the citing sentence and candidates. `suggest` also asks Crossref and zbMATH |
+| `resolve_references(decisions)` | records what entries mean: a known paper, a new one, or none. Also corrects wrong matches |
+| `merge_papers(keep_paper_id, drop_paper_id, reason, decided_by)` | joins two records of the same work, both texts stay |
+| `list_decisions(limit?)` | past decisions, with who made them and why |
+| `undo_decision(decision_id)` | takes a decision back |
+
+**Write and organise**
+
+| Tool | Does |
+|---|---|
+| `format_citations(paper_ids?, tag?, style?)` | reference list and in-text citations in APA 7, Chicago, MLA, Harvard, IEEE and other styles |
+| `export_bibtex(paper_ids?, tag?)` | the same as BibTeX |
+| `add_note(paper_id, text)` | attaches a note to a paper |
+| `delete_note(note_id)` | deletes a note |
+| `tag_paper(paper_id, add?, remove?)` | adds or removes tags |
+| `remove_paper(paper_id)` | removes a paper's text, and also its notes and tags unless another paper in the library cites it. Files in the folder stay |
+| `backup_library()` | saves a copy of the database into the `backups` folder |
 
 ## What you can ask
 
